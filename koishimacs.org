@@ -33,7 +33,7 @@ This is the header of generated file:
   ;;; koishimacs.el --- auto-generated configuration -*- lexical-binding: t -*-
 
   ;; Author: gynamics
-  ;; Version: 6.0.1
+  ;; Version: 6.1.0
 
   ;;; Commentary:
 
@@ -100,13 +100,13 @@ There are several helpers help create or neglect missing files in initialization
 However, if we start a subprocess from emacs, it uses environment variables inherited from the parent process of Emacs, which provides ~initial-environment~. To change this, we should modify variable ~exec-path~.
 
 #+begin_src emacs-lisp
-  (defun my:add-to-env-path (paths)
-    "Add path strings in list PATHS to environment variable $PATH."
-    (let ((env-path (split-string-and-unquote (getenv "PATH") ":")))
-      (setenv "PATH" (mapconcat 'identity (append paths env-path) ":"))))
+  (defun my:add-to-env-path (&rest paths)
+    "Add path string PATHS to environment variable $PATH."
+    (let ((env-path (split-string-and-unquote (getenv "PATH") path-separator)))
+      (setenv "PATH" (mapconcat 'identity (append paths env-path) path-separator))))
 
-  (defun my:add-to-exec-path (paths)
-    "Add path strings in list PATHS to list var EXEC-PATH."
+  (defun my:add-to-exec-path (&rest paths)
+    "Add path string PATHS to list var EXEC-PATH."
     (setf exec-path (append paths exec-path)))
 
   (defun my:strip-list (&rest args)
@@ -115,10 +115,9 @@ However, if we start a subprocess from emacs, it uses environment variables inhe
 
   (defun my:add-to-path (&rest paths)
     "Add path string PATHS to both $PATH and EXEC-PATH."
-    (let ((l (apply #'my:strip-list paths)))
-      (when l
-        (my:add-to-env-path l)
-        (my:add-to-exec-path l))))
+    (when-let* ((l (apply #'my:strip-list paths)))
+      (apply #'my:add-to-env-path l)
+      (apply #'my:add-to-exec-path l)))
 
   (let ((home (file-name-as-directory (getenv "HOME"))))
     ;; for some local tools, this should be added to PATH earlier
@@ -177,7 +176,7 @@ As for package configuration, we will use ~use-package.el~, which provides conve
 #+end_src
 
 To accelerate emacs startup we can do:
-1. pacakge quickstart. This feature is provided after emacs 27, which supports compile all loaddefs into one single ~package-quickstart.el~ to avoid openning too much loaddef files. This is enabled in [[file:init.el][init.el]].
+1. package quickstart. This feature is provided after emacs 27, which supports compile all loaddefs into one single ~package-quickstart.el~ to avoid opening too much loaddef files. This is enabled in [[file:init.el][init.el]].
 2. lazy loading. This feature can be enabled automatically by setting ~use-package-deferring-keywords~, all configurations with these keywords present will be deferred by default.
 
 Emacs has a severe performance problem when ~load-path~ is a large list, discussed in Emacs bug#41646 and finally solved by adding a cache-based filter for ~load~ in Emacs 31. Before that, the only way to resolve this problem is to explicitly set file path for ~require~, and the path can only be detected automatically on compilation (otherwise we must code them), this is never implemented in koishimacs, because compilation usually brings more problems.
@@ -228,9 +227,9 @@ Emacs has a severe performance problem when ~load-path~ is a large list, discuss
   See description of HOW and PROPS in document of `advice-add'."
       (let ((fname (gensym "my:one-off-advice-")))
         (eval
-         `(advice-add ,symbol ,how
-                      (defun ,fname ()
-                        (,function)
+         `(advice-add ',symbol ,how
+                      (defun ,fname (&rest r)
+                        (apply #',function r)
                         (advice-remove ',symbol ',fname))
                       ,props))))
 
@@ -371,7 +370,6 @@ Miscellaneous configurations for built-in packages, we should load them earlier 
     :init
     (recentf-mode)
     :custom
-    (recentf-max-saved-items 64)
     ;; do not waste time on checking remote files
     (recentf-keep '(file-remote-p file-readable-p))
     )
@@ -380,7 +378,7 @@ Miscellaneous configurations for built-in packages, we should load them earlier 
   (use-package autorevert :diminish (auto-revert-mode . " "))
 
   (use-package face-remap
-    :diminish (buffer-face-mode . " ")
+    :diminish (buffer-face-mode . " 󱗌")
     :hook
     (my/prog-mode . buffer-face-mode)
     (my/org-mode . variable-pitch-mode)
@@ -410,6 +408,8 @@ Miscellaneous configurations for built-in packages, we should load them earlier 
     (column-number-mode t)
     (delete-by-moving-to-trash t)
     (fill-column 80)
+    (help-enable-symbol-autoload t)
+    (help-enable-variable-value-editing t)
     (indent-tabs-mode nil)
     (inhibit-startup-screen t)
     (jit-lock-chunk-size 4096)
@@ -420,6 +420,8 @@ Miscellaneous configurations for built-in packages, we should load them earlier 
     (tab-always-indent t)
     (tool-bar-mode nil)
     (undo-limit (expt 2 20))
+    ;; do not leave autosave files when kill buffers
+    (kill-buffer-delete-auto-save-files t)
     ;; do not make backups
     (make-backup-files nil)
     ;; or, save backups in a specific directory if necessary
@@ -438,6 +440,8 @@ Miscellaneous configurations for built-in packages, we should load them earlier 
   ;; enable some disabled functions
   (put 'downcase-region 'disabled nil) ;; C-x C-l
   (put 'upcase-region 'disabled nil)   ;; C-x C-u
+  (with-eval-after-load 'help-fns
+    (put 'help-fns-edit-variable 'disabled nil))
 #+end_src
 
 * UI
@@ -616,8 +620,7 @@ p. s. but remember that ~diminish.el~ is a nice elisp file to read.
                (base (car (last comp)))
                (dirs (mapcan (lambda (s) (unless (string-empty-p s) (list s)))
                              (butlast comp)))
-               (shrinked-dirs (mapconcat (lambda (dir)
-                                           (substring dir 0 1))
+               (shrinked-dirs (mapconcat (lambda (dir) (substring dir 0 1))
                                          dirs "/"))
                (shrinked-path (concat shrinked-dirs "/" base)))
           (if (< (string-pixel-width shrinked-path) max-pixel-width)
@@ -857,14 +860,14 @@ Actually, this framework is too powerful and there has been a lot of extensions.
 
     :bind
     (:map vertico-map
-          ("M-j" . vertico-quick-jump)
+          ("M-j" . vertico-quick-exit)
+          ("M-i" . vertico-quick-insert)
           ("M-?" . embark-bindings)      ;; do not override '?'
           )
     )
 
   ;; Persist history over Emacs restarts. Vertico sorts by history position.
   (use-package savehist
-    :ensure t
     :init (savehist-mode)
     )
 
@@ -968,7 +971,8 @@ Actually, this framework is too powerful and there has been a lot of extensions.
            ("C-c k" . consult-kmacro)
            ("C-c m" . consult-man)
            ("C-c i" . consult-info)
-           ("C-c r" . consult-register)
+           ("C-c r" . consult-register-store)
+           ("C-c R" . consult-register)
            ([remap Info-search] . consult-info)
            ;; C-x bindings in `ctl-x-map'
            ("C-x M-:" . consult-complex-command)     ;; orig. repeat-complex-command
@@ -1151,12 +1155,16 @@ Since ~embark~ already has an ~embark-export~ that makes use of ~occur-mode~, we
     (defun my:follow-vterm-cwd ()
       "Make emacs follow vterm's current work directory."
       (interactive)
-      (cd (file-truename
-           (format "/proc/%d/cwd" (process-id vterm--process)))))
+      (let ((d (file-truename
+                (format "/proc/%d/cwd" (process-id vterm--process)))))
+        (cd d)
+        (message "Changed directory to %s" d)))
     :bind
     (("C-`" . my:popwin:vterm-toggle)
      :map popwin:keymap
-     ("x" . my:popwin:vterm))
+     ("x" . my:popwin:vterm)
+     :map vterm-mode-map
+     ("C-c C-d" . my:follow-vterm-cwd))
     )
 
   (use-package ibuffer
@@ -1198,23 +1206,78 @@ These are my collection, but not that important, or not used.
     :hook ((my/org-mode eglot-mode) . breadcrumb-local-mode)
     )
 
-  ;; an alternative tab bar
-  (use-package centaur-tabs
-    :ensure t
+  ;; a tool bar which provides VSCode-like big buttons
+  (use-package tool-bar
     :when my/load-gui-config-p
-    :custom
-    (centaur-tabs-set-icons t)
-    (centaur-tabs-style "wave")
-    (centaur-tabs-set-bar 'under)
-    (x-underline-at-descent-line t)
-    (centaur-tabs-enable-key-bindings t)
     :config
-    (centaur-tabs-headline-match)
+    (defun my:setup-vscode-toolbar ()
+      "Modify Emacs tool bar to a VSCode style tool bar."
+      (interactive)
+      ;; clear default buttons
+      (setq tool-bar-map (make-sparse-keymap))
+      ;; add vscode-style buttons
+      (tool-bar-add-item "open" #'project-dired 'explorer :help "Explorer")
+      (tool-bar-add-item "search" #'project-find-regexp 'search :help "Search")
+      (tool-bar-add-item "view-diff" #'vc-dir 'scm :help "Source Control")
+      (tool-bar-add-item "right-arrow" #'compile 'debug :help "Run")
+      (tool-bar-add-item "info" #'list-packages 'ext :help "Extensions")
+      (define-key-after (default-value 'tool-bar-map) [separator-1] menu-bar-separator)
+      (tool-bar-add-item "help" #'about-emacs 'emacs :help "Emacs")
+      (tool-bar-add-item "preferences"
+                         (lambda () (interactive) (find-file user-init-file))
+                         'manage :help "Preferences")
+      (setq tool-bar-position 'left)
+      (setq tool-bar-style 'image)
+      (set-frame-parameter nil 'tool-bar-position 'left)
+      (set-frame-parameter nil 'tool-bar-lines 1)
+      (force-mode-line-update t))
+    :hook
+    (tool-bar-mode . my:setup-vscode-toolbar)
+    )
+
+  ;; a tab bar which provides tabs as buffer containers
+  (use-package tab-bar
+    :custom
+    (tab-bar-show 1)
+    :config
+    (defun my:tab-bar-open-buffer (buffer-or-name)
+      "Open BUFFER-OR-NAME in a new tab."
+      (interactive
+       (list (or (read-buffer "Open buffer in new tab: ")
+                 (buffer-name))))
+      (tab-bar-new-tab)
+      (switch-to-buffer buffer-or-name))
+
+    (defun my:tab-bar-add-menu (event)
+      "Show a richer context menu at EVENT for the tab bar's add-tab button."
+      (interactive "e")
+      (let ((menu (make-sparse-keymap (propertize "Context Menu" 'hide t)))
+            (index 0))
+        (define-key-after menu [new-tab]
+          '(menu-item "New Tab" tab-bar-new-tab))
+        (define-key-after menu [undo-close-tab]
+          '(menu-item "Reopen closed tab" tab-bar-undo-close-tab))
+        (define-key-after menu [buffers-separator]
+          '(menu-item "-- Buffers --"))
+        (dolist (buf (seq-take
+                      (seq-remove (lambda (buf) (string-prefix-p " " (buffer-name buf)))
+                                  (buffer-list))
+                      10))
+          (define-key-after menu (vector (intern (format "buffer-%d" index)))
+            `(menu-item ,(violet-line--shrink-path (buffer-name buf) 200)
+                        (lambda () (interactive) (my:tab-bar-open-buffer ,buf))))
+          (setq index (1+ index)))
+        (popup-menu menu event)))
+
+    (define-advice tab-bar-mouse-context-menu (:around (orig-fn event) my:add-tab-menu)
+      "Show custom menu on the add-tab button."
+      (let* ((item (tab-bar--event-to-item (event-start event)))
+             (key (or (car-safe item) item)))
+        (if (eq key 'add-tab)
+            (my:tab-bar-add-menu event)
+          (funcall orig-fn event))))
     :bind
-    ("C-<next>"  . centaur-tabs-forward)
-    ("C-<prior>" . centaur-tabs-backward)
-    ("C-S-<next>"  . centaur-tabs-forward-group)
-    ("C-S-<prior>" . centaur-tabs-backward-group)
+    ("C-x t b" . my:tab-bar-open-buffer)
     )
 
   ;; a sidebar that is never ready for use
@@ -1361,7 +1424,7 @@ A hacker can fly across lines and frames.
   (use-package ace-window
     :ensure t
     :bind
-    ("M-<tab>" . ace-window)  ;; left hand
+    ;; ("M-<tab>" . ace-window)  ;; left hand
     ("M-o"     . ace-window)  ;; right hand
     )
 
@@ -1416,7 +1479,7 @@ More previews and visual feedback.
   (use-package visual-regexp
     :ensure t
     :bind
-    ([remap query-replace-regexp] . vr/query-replace)
+    ("C-c M-q" . vr/query-replace)
     ("C-c M-r" . vr/replace)
     ("C-c M-m" . vr/mc-mark)
     )
@@ -1484,8 +1547,6 @@ Edit text as structural data.
     :ensure t
     :diminish (smartparens-mode . " 󱃗")
     :init
-    (require 'smartparens-config)
-
     (defun my:kill-ring-save ()
       "Copy region with noselect action -- save current sexp."
       (interactive)
@@ -1499,13 +1560,13 @@ Edit text as structural data.
       (if (region-active-p)
           (call-interactively #'kill-region)
         (call-interactively #'sp-kill-sexp)))
+    :config
+    (require 'smartparens-config)
     :bind
     ;; there are already in `esc-map', with ESC C- compose
     ;; or C-M- compose
     ([remap forward-sexp] . sp-forward-sexp)
     ([remap backward-sexp] . sp-backward-sexp)
-    ([remap up-list] . sp-up-sexp)
-    ([remap down-list] . sp-down-sexp)
     ([remap kill-sexp] . sp-kill-sexp)
     ([remap transpose-sexps] . sp-transpose-sexp)
     ;; with ESC- M- compose
@@ -1538,28 +1599,8 @@ Edit text as structural data.
     :bind ("C-;" . iedit-mode)
     )
 
-  ;; indirect edit everywhere
-  (use-package separedit
-    :ensure t
-    :commands (separedit)
-    :custom
-    (separedit-preserve-string-indentation t)
-    (separedit-continue-fill-column t)
-    (separedit-write-file-when-execute-save t)
-    (separedit-remove-trailing-spaces-in-comment t)
-    :bind
-    (:map prog-mode-map
-     ("C-c '" . separedit)
-     :map minibuffer-local-map
-     ("C-c '" . separedit)
-     :map help-mode-map
-     ("C-c '" . separedit)
-     )
-    )
-
   ;; fold code blocks
   (use-package hideshow
-    :ensure t
     :diminish (hs-minor-mode . " 󰮕")
     :hook (my/prog-mode . hs-minor-mode)
     )
@@ -1575,6 +1616,10 @@ Not classified yet.
     :custom
     (default-input-method "pyim")
     (pyim-cloudim 'baidu)
+    :bind
+    (:map pyim-mode-map
+          ("<left>" . pyim-backward-point)
+          ("<right>" . pyim-forward-point))
     )
 
   ;; Conflict-free Replicated Data Types
@@ -1603,11 +1648,11 @@ By default ~company~ uses overlay for display completion options, which has a se
       '(company-capf company-files company-yasnippet))
 
     (defvar my/company-cascade-table
-      '(((c-mode c++-mode) . (company-clang company-semantic company-cmake))
-        (prog-mode . (company-dabbrev-code company-gtags company-etags company-keywords))
+      '(((c-mode c++-mode) . (company-clang company-cmake company-etags))
+        (prog-mode . (company-dabbrev-code company-keywords))
         (text-mode . (company-dabbrev company-ispell))
         )
-      "Each item is a CONS, whose CAR is a symbol or list, CDR is a list of backends.")
+      "Each item is a CONS, whose CAR is a symbol or a list, CDR is a list of backends.")
 
     (defun my:polymeric-company-backends (backends)
       (cl-loop
@@ -1622,20 +1667,23 @@ By default ~company~ uses overlay for display completion options, which has a se
        (cl-remove-duplicates
         (append ctx-aware (when ctx-agnostic '(:with)) ctx-agnostic))))
 
-    (defun my:select-company-backends ()
-      (let ((selected
-             (cons
-              my/company-base-backends
-              (mapcan
-               (lambda (cs)
-                 (let ((p (lambda (x) (eval `(bound-and-true-p ,x))))
-                       (a (car cs)))
-                   (when (or (derived-mode-p a)
-                             (if (listp a) (cl-some p a) (funcall p a)))
-                     (list (cdr cs)))))
-               my/company-cascade-table))))
-        (setq-local company-backends
-                    (list (my:polymeric-company-backends selected)))))
+    (defun my:set-company-backends ()
+      (cl-labels
+          ((p (k)
+             (if (listp k)
+                 (cond
+                  ((eq (car k) :and) (cl-every #'p (cdr k)))
+                  ((eq (car k) :or) (cl-some #'p (cdr k)))
+                  ((eq (car k) :not) (not (p (cadr k))))
+                  (t (cl-some #'p k))) ;; default to :or
+               (or (derived-mode-p k)
+                   (bound-and-true-p k)))))
+        (setq-local
+         company-backends
+         (list (my:polymeric-company-backends
+                (cons my/company-base-backends
+                      (mapcan (lambda (cs) (if (p (car cs)) (list (cdr cs))))
+                              my/company-cascade-table)))))))
 
     :config
     (when my/be-iconic-p (setq company-lighter-base "󰐱"))
@@ -1664,10 +1712,10 @@ By default ~company~ uses overlay for display completion options, which has a se
           ("C-<tab>" . company-other-backend)
           ("C-:" . company-begin-backend))
     :hook
-    (my/prog-mode . company-mode)
+    ((my/org-mode my/prog-mode) . company-mode)
     ((inferior-octave-mode maxima-inferior-mode slime-repl-mode geiser-repl-mode)
      . company-mode)
-    (company-mode . my:select-company-backends)
+    (company-mode . my:set-company-backends)
     )
 
   ;; company-math is a dependency of company-coq, may be useful.
@@ -1757,7 +1805,7 @@ They are FANTASTIC!!!
     (indent-bars-treesit-support t)
     (indent-bars-treesit-ignore-blank-lines-types '("module"))
     :hook
-    (prog-mode . indent-bars-mode)
+    (my/prog-mode . indent-bars-mode)
     )
 
   (use-package highlight-parentheses
@@ -1782,6 +1830,14 @@ We got two backends: flycheck and flymake. Flymake is built-in but flycheck is m
 
 I prefer to use flycheck, but keep a minimal configuration for flymake.
 #+begin_src emacs-lisp
+  (use-package flyspell
+    :diminish (flyspell-mode . " 󰓆")
+    :custom
+    (flyspell-use-meta-tab nil)
+    :bind (:map flyspell-mode-map ("C-;"))
+    :hook ((my/org-mode markdown-ts-mode) . flyspell-mode)
+    )
+
   (use-package flymake
     :diminish (flymake-mode . " 󱖊")
     :bind
@@ -1818,7 +1874,7 @@ I prefer to use flycheck, but keep a minimal configuration for flymake.
 
   (use-package flycheck-pkg-config
     :ensure t
-    :after (:all flycheck cc-mode)
+    :after (:all flycheck (:any cc-mode c-ts-mode))
     :bind
     (:map flycheck-command-map
           ("@" . flycheck-pkg-config))
@@ -1906,13 +1962,10 @@ Tree-sitter is a parser generator for creating *incremental* parsers, which prov
 
     ;; append *-mode-hook to *-ts-mode-hook for modes in `major-mode-remap-list'
     (mapc
-     #'(lambda (major-mode-remap)
-         (let ((major-mode-hook
-                (intern (concat (symbol-name (car major-mode-remap)) "-hook")))
-               (major-ts-mode-hook
-                (intern (concat (symbol-name (cdr major-mode-remap)) "-hook"))))
-           (add-hook major-ts-mode-hook
-                     `(lambda () (run-hooks ',major-mode-hook)))))
+     #'(lambda (p)
+         (let ((h (intern (concat (symbol-name (car p)) "-hook")))
+               (th (intern (concat (symbol-name (cdr p)) "-hook"))))
+           (add-hook th `(lambda () (run-hooks ',h)))))
      non-derived-ts-mode-alist)
     )
 
@@ -1931,9 +1984,13 @@ Tree-sitter is a parser generator for creating *incremental* parsers, which prov
           (c-ts-mode-set-style style)
         ;; else detect style with `c-guess'
         (progn
-          (cond ((eq major-mode 'c-ts-mode) (c-mode))
-                ((eq major-mode 'c++-ts-mode) (c++-mode))
-                (t (c-or-c++-mode)))
+          ;; avoid run parent hooks twice
+          (dlet ((prog-mode-hook)
+                 (c-mode-hook)
+                 (c++-mode-hook))
+            (cond ((eq major-mode 'c-ts-mode) (c-mode))
+                  ((eq major-mode 'c++-ts-mode) (c++-mode))
+                  (t (c-or-c++-mode))))
           (condition-case nil
               (c-guess)
             (:success
@@ -1945,7 +2002,10 @@ Tree-sitter is a parser generator for creating *incremental* parsers, which prov
       (when (bound-and-true-p indent-bars-mode)
         (indent-bars-reset)))
 
-    (defun my--c-ts-guess-style ()
+    (defun my:c-ts-guess-style ()
+      (if (and (bound-and-true-p c-basic-offset)
+               (not (eq c-basic-offset 'set-from-style)))
+          (setq-local c-ts-indent-offset c-basic-offset))
       (unless (bound-and-true-p my/c-ts--guessed)
         ;; we must use lexical bindings here, because setq-local is in mode context
         (dlet ((my/c-ts--guessed t))
@@ -1954,7 +2014,7 @@ Tree-sitter is a parser generator for creating *incremental* parsers, which prov
     (:map c-ts-base-mode-map
           ([remap c-ts-mode-set-style] . my:c-ts-set-style))
     :hook
-    ((c-ts-mode c++-ts-mode) . my--c-ts-guess-style)
+    ((c-ts-mode c++-ts-mode) . my:c-ts-guess-style)
     )
 
   (use-package lua-ts-mode
@@ -1965,9 +2025,56 @@ Tree-sitter is a parser generator for creating *incremental* parsers, which prov
   (use-package markdown-ts-mode
     :commands (markdown-ts-view-mode)
     :mode ("\\.\\(?:md\\|markdown\\|mkd\\|mdown\\|mkdn\\|mdwn\\|mdx\\)\\'" . markdown-ts-mode)
+    :config
+    (require 'org-src)
+    (require 'oboe)
+    (defun my:markdown-ts-edit-indirect ()
+      "Indirect edit in `markdown-ts-mode' like `org-edit-special'."
+      (interactive)
+      (when markdown-ts-code-block-context-mode
+        (when-let*
+            ((n (treesit-node-at (point) 'markdown))
+             (pn (treesit-parent-until n "\\`fenced_code_block\\'" t))
+             (ln (treesit-search-subtree pn "\\`language\\'"))
+             (lang (treesit-node-text ln))
+             (cn (treesit-search-subtree pn "\\`code_fence_content\\'"))
+             (bgn (treesit-node-start cn))
+             (end (save-excursion
+                    (goto-char (treesit-node-end cn))
+                    (previous-line)
+                    (line-end-position))))
+          (oboe-blow
+           'ignore
+           `(:class blow
+             :name ,(format "Md Src %s[ %s ]" (buffer-name) lang)
+             :major
+             ,(or (alist-get lang org-src-lang-modes)
+                  (let ((f (intern (concat lang "-ts-mode")))) (when (fboundp f) f))
+                  (let ((f (intern (concat lang "-mode")))) (when (fboundp f) f))
+                  'fundamental-mode)
+             :display pop-to-buffer
+             :cleanup oboe-blow-cleanup
+             :lift ,(lambda (buf) (oboe-blow-lift buf nil (lambda (_) (list bgn end))))
+             :project oboe-blow-project)))))
     :bind
     (:map markdown-ts-mode-map
+          ("C-c '" . my:markdown-ts-edit-indirect)
           ("C-c C-x C-l" . org-latex-preview))
+    )
+
+  (use-package html-ts-mode
+    :custom
+    (html-ts-indent-offset 4)
+    )
+
+  (use-package mhtml-ts-mode
+    :init
+    ;; `eglot--lookup-mode' can match -ts-mode as well
+    (with-eval-after-load 'eglot
+      (setf (alist-get 'mhtml-mode eglot-server-programs)
+            (alist-get 'html-mode eglot-server-programs)))
+    :custom
+    (mhtml-ts-js-css-indent-offset 4)
     )
 #+end_src
 
@@ -2156,28 +2263,75 @@ Most of them are not configured and deferred.
           ("C-c C-r" . run-haskell))
     )
 
-  (use-package pyvenv
-    :ensure t
-    :diminish " "
-    :init
-    (defun my:parent-directories (path)
+  (use-package python
+    :config
+    (defun my--parent-directories (path)
       "Return a list of all parent directories of PATH in bottom-up order."
       (when-let* ((parent (file-name-parent-directory path)))
-        (cons parent (my:parent-directories parent))))
+        (cons parent (my--parent-directories parent))))
 
-    (defun my:find-python-venv (path)
-      (seq-find (lambda (n)
-                  (when (file-exists-p n)
-                    (file-exists-p (file-name-concat path n))))
-                '("venv" "virtualenv")))
+    (defun my--pyvenv-p (dir)
+      "Test whether DIR is a pyvenv or not, return DIR if it is."
+      (file-exists-p (file-name-concat dir "pyvenv.cfg")))
+
+    (defun my--pyvenv-paths (path)
+      "Return a list of all possible pyvenv directories under PATH."
+      (when (file-directory-p path)
+        (let ((y) (x '("venv" ".venv" "env" ".env")))
+          (while x
+            (let ((z (file-name-concat path (car x))))
+              (when (my--pyvenv-p z) (push z y))
+              (setq x (cdr x))))
+          y)))
+
+    (defun my--pyvenv-detect (&optional path)
+      "Return a list of all possible pyvenv paths from PATH."
+      (mapcan #'my--pyvenv-paths
+              (or path (when-let* ((f (buffer-file-name)))
+                         (my--parent-directories f)))))
+
+    (defvar my/current-pyvenv nil)
+
+    (defun my:pyvenv-activate (path)
+      "Activate python venv at PATH."
+      (interactive "dActivate venv: ")
+      (if (my--pyvenv-p path)
+          (progn
+            (my:pyvenv-deactivate) ;; firstly disable current pyvenv
+            (my:add-to-path (file-name-concat path "bin"))
+            (setenv "VIRTUAL_ENV" path)
+            (setq python-shell-virtualenv-root path)
+            (setq my/current-pyvenv path))
+        (message "%S is not a valid python venv!" path)))
+
+    (defun my:pyvenv-deactivate ()
+      "Deactivate current active pyvenv."
+      (interactive)
+      (when-let* ((path my/current-pyvenv))
+        (setq python-shell-virtualenv-root nil)
+        (setenv "VIRTUAL_ENV")
+        (let ((binpath (file-name-concat path "bin"))
+              (envpath (split-string-and-unquote (getenv "PATH") path-separator)))
+          (setenv "PATH" (mapconcat 'identity (delete binpath envpath) path-separator))
+          (delete binpath exec-path))
+        (setq my/current-pyvenv nil)
+        (when (called-interactively-p 'interactive)
+          (message "pyvenv at %S deactivated!" path))))
+
+    (define-minor-mode my:pyvenv-mode
+      "Global minor mode for pyvenv setup."
+      :global t
+      :lighter (:eval (format "  [%s]"
+                              (if my/current-pyvenv
+                                  (violet-line--shrink-path
+                                   (file-name-base my/current-pyvenv) 60)
+                                "/")))
+      (if my:pyvenv-mode
+          (when-let* ((paths (my--pyvenv-detect)))
+            (my:pyvenv-activate (car paths)))
+        (my:pyvenv-deactivate)))
     :hook
-    (python-mode
-     . (lambda ()
-         (pyvenv-mode)
-         (when-let*
-             ((f (buffer-file-name))
-              (d (seq-find #'my:find-python-venv (my:parent-directories f))))
-           (pyvenv-activate (concat d (my:find-python-venv d))))))
+    (python-mode . my:pyvenv-mode)
     )
 
   (use-package slime
@@ -2246,7 +2400,6 @@ Most of them are not configured and deferred.
     (plantuml-default-exec-mode 'executable)
     )
 
-  (use-package bison-mode :ensure t)
   (use-package disaster :ensure t)
   (use-package gnuplot :ensure t)
   (use-package graphviz-dot-mode :ensure t)
@@ -2254,7 +2407,6 @@ Most of them are not configured and deferred.
   (use-package maxima :ensure t)
   (use-package tuareg :ensure t)
   (use-package proof-general :ensure t)
-  (use-package riscv-mode :ensure t)
 #+end_src
 
 * Org Editor
@@ -2443,10 +2595,15 @@ It is really interesting to write ~org-mode~ configurations in an org document.
                        (list 'image :type imagetype :file image :ascent 'center :mask 'heuristic))))
       )
 
+    ;; It is annoying that there is no common way to cycle representation of arbitary entity.
+    ;; For tree/block/drawer, use `org-fold-show-*' and `org-fold-hide-*'
+    ;; For link/prettified entity, use `org-toggle-*'
+    ;; For latex fragment, use `org-latex-preview'
+    ;; For emphasis markers, use this function:
     (defun my:org-toggle-emphasis-markers ()
       "Toggle visibility of emphasis markers in current buffer."
       (interactive)
-      (set-variable 'org-hide-emphasis-markers (not org-hide-emphasis-markers))
+      (set-variable 'org-hide-emphasis-markers (not org-hide-emphasis-markers) t)
       (org-restart-font-lock))
 
     ;; setup faces
@@ -2468,6 +2625,7 @@ It is really interesting to write ~org-mode~ configurations in an org document.
 
     :hook
     (my/org-mode . (lambda () (when my/load-gui-config-p (setq line-spacing 0.1))))
+    (my/org-mode . visual-fill-column-mode)
     :bind
     (("C-c a" . org-agenda)
      ("C-c c" . org-capture)
@@ -2477,8 +2635,6 @@ It is really interesting to write ~org-mode~ configurations in an org document.
      ("C-S-<right>" . windower-move-border-right)
      ("C-S-<up>"    . windower-move-border-above)
      ("C-S-<down>"  . windower-move-border-below)
-     :map org-src-mode-map
-     ("C-c C-'" . separedit)
      )
     )
 
@@ -2526,7 +2682,7 @@ Resource files are written by myself, not shipped with koishimacs.
     :commands (my:blog-rsync my:blog-export my:org-blog-post)
     :config
     (defvar my/org-blog-link "https://gynamics.top")
-    (defvar my/org-blog-dir "/wsp/edu/gynamics.top/")
+    (defvar my/org-blog-dir "/wsp/res/gynamics.top/")
     (defvar my/org-blog-post-prefix "posts/")
     (defvar my/org-blog-js-prefix "js/")
     (defvar my/org-blog-rsrc-prefix "resources/")
@@ -2564,7 +2720,7 @@ Resource files are written by myself, not shipped with koishimacs.
                 my/org-blog-dir my/org-blog-post-prefix "index.json")))
         (with-temp-buffer
           (insert "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                  "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">")
+                  "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n")
           (maphash
            (lambda (k v)
              (insert
@@ -2591,18 +2747,16 @@ Resource files are written by myself, not shipped with koishimacs.
            (push
             (list
              (apply #'encode-time (parse-time-string (gethash "date" v)))
-             "<li class=\"item\">"
-             (format "<a href=\"%s%s\">%s</a>"
+             "<tr class=\"item\">\n"
+             (format "<td>* <a href=\"%s%s\">%s</a></td>\n"
                      my/org-blog-post-prefix k (xml-escape-string (gethash "title" v)))
-             (format "<span class=\"tag-list\"> &nbsp; %s &nbsp; </span>"
+             (format "<td class=\"tag-list\">&nbsp; %s &nbsp;</td>\n"
                      (mapconcat
-                      (lambda (tag)
-                        (format "<span class=\"tag\" onclick=\"toggleTag('%s')\">#%s</span>"
-                                tag tag))
+                      (lambda (tag) (format "<span class=\"tag\">#%s</span>" tag))
                       (gethash "tags" v)
-                      ""))
-             (format "<span class=\"timestamp item-date\">%s</span>" (gethash "date" v))
-             "</li>\n")
+                      " "))
+             (format "<td class=\"timestamp item-date\">%s</td>\n" (gethash "date" v))
+             "</tr>\n")
             data))
          (dlet ((json-object-type 'hash-table))
            (if (file-exists-p f)
@@ -2612,10 +2766,13 @@ Resource files are written by myself, not shipped with koishimacs.
           (insert-file-contents
            (file-name-concat my/org-blog-dir "templates/sitemap.html"))
           (goto-char (point-min))
-          (search-forward "<!-- Items -->\n")
-          (mapc
-           (lambda (l) (apply #'insert (cdr l)))
-           (sort data :key #'car :reverse t))
+          (search-forward "<!-- ITEMS -->\n")
+          (let ((start (point)))
+            (mapc (lambda (l) (apply #'insert (cdr l)))
+                  (sort data :key #'car :reverse t))
+            ;; indent inserted lines before write
+            (mhtml-ts-mode)
+            (indent-region start (point)))
           (write-file (file-name-concat my/org-blog-dir "sitemap.html")))))
 
     (defun my:blog-rss-update (key title date tags)
@@ -2774,20 +2931,6 @@ Roam builds a note database by inserting a unique ID to your org notes.
           ("v" . org-roam-ql-buffer-dispatch)
           )
     :hook (org-roam-ql-mode . visual-line-mode)
-    )
-
-  (use-package org-roam-ui
-    :ensure t
-    :diminish
-    ((org-roam-ui-mode . " 󱗿")
-     (org-roam-ui-follow-mode . " "))
-    :custom
-    (org-roam-ui-open-on-start nil)
-    :bind
-    (:map org-roam-cmd-map
-          ("u" . org-roam-ui-open)
-          ("z" . org-roam-ui-node-zoom)
-          )
     )
 
   (use-package org-roam-timestamps
@@ -3001,6 +3144,7 @@ These applications are actually desktop-level, BTW I use Emacs.
 
   (use-package pdf-tools
     :ensure t
+    :when my/load-gui-config-p
     :init
     (pdf-loader-install)
     :hook
@@ -3087,6 +3231,8 @@ My own experimental packages, you can get them from github with ~vc-use-package~
       "Absorb marked buffers into an oboe buffer."
       (interactive)
       (oboe-absorb (ibuffer-get-marked-buffers)))
+    :custom
+    (oboe-default-display-method #'popwin:popup-buffer)
     :bind
     (:map ibuffer-mode-map :package ibuffer
           ("a" . my:ibuffer-oboe-absorb))
