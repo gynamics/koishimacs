@@ -1,6 +1,6 @@
 #+title: Koishimacs
 #+author: gynamics
-#+date: 2026:07:30
+#+date: 2027:01:01
 
 Prepare to lose your mind in Emacs!
 
@@ -9,27 +9,18 @@ My personal Emacs configuration.
 
 Read [[file:koishimacs.org::*preface][koishimacs.org:Prelude:preface]] if you are interested in my ideas.
 
-* Compatibility
-The latest version is always recommended. We don't have a release flow, you can simply checkout to a new branch, and rebase to a previous commit. However, the MELPA packages are not guarded to be compatible to older versions.
-
-| koishimacs version | emacs-version |
-|--------------------+---------------|
-| 5.0.0 - 5.4.0      |            29 |
-| 5.5.0 - 5.12.1     |            30 |
-| 6.0.0 - latest     |            31 |
-
 * Screenshots
 
-GUI dashboard
+GUI dashboard (dark theme)
 
-[[https://exiled-images.pages.dev/file/AgACAgUAAyEGAASL6SCLAAMPaNVZ9PupaqSFGRu5bdaPU3wBqKgAAtHIMRvxsqhWaQABNlF_P-63AQADAgADdwADNgQ.png]]
+[[https://exiled-images.pages.dev/file/AgACAgUAAyEGAASL6SCLAAMeazaXXpTEP2axe9ptKCji2Xjs87oAAt8Uaxse8LhViyt374Oc0NIBAAMCAAN3AAM9BA.jpeg]]
 
 TUI
 
-[[https://exiled-images.pages.dev/file/AgACAgUAAyEGAASL6SCLAAMQaNVamJ4G362g1CZZwFVO-kWswF4AAtPIMRvxsqhWgIuMQv011tABAAMCAAN5AAM2BA.png]]
+[[https://exiled-images.pages.dev/file/AgACAgUAAyEGAASL6SCLAAMfazaaPrGOA34I-Tek4yRrzOrzFT0AAuIUaxse8LhVSjRt4ablAoMBAAMCAAN3AAM9BA.jpeg]]
 
 * Features
-- A sweet logo (hand-drawn, original character by /Team Shanghai Alice/)
+- A sweet logo (AI-generated, original character by /Team Shanghai Alice/)
 - A sweet theme ([[https://github.com/gynamics/koishi-theme.el][koishi-theme]] designed by gynamics)
 - A minimal literate startup framework with modular configuration, all in one org document.
 - Quick deployment (see [[*Bootstrap][Bootstrap]]).
@@ -40,12 +31,21 @@ TUI
 - Even faster in terminal (~0.5s).
 - Configured as a multi-frame editor when working in daemon mode.
 
+* Compatibility
+The latest version is always recommended. We don't have a release flow, you can simply checkout to a new branch, and rebase to a previous commit. However, the MELPA packages are not guarded to be compatible to older versions.
+
+| koishimacs version | emacs-version |
+|--------------------+---------------|
+| 5.0.0 - 5.4.0      |            29 |
+| 5.5.0 - 5.12.1     |            30 |
+| 6.0.0 - latest     |            31 |
+
 * Bootstrap
 1. First, make sure that your network is smooth, and clone this repository.
 
-   #+begin_src sh
-     git clone https://github.com/gynamics/koishimacs
-   #+end_src
+#+begin_src sh
+  git clone https://github.com/gynamics/koishimacs
+#+end_src
 
 2. Please at least have a look at [[file:koishimacs.org::*package manager][koishimacs.org:Prelude:package manager]] and section [[file:koishimacs.org::*environment][koishimacs.org:Prelude:environment]] to get ~ELPA~ mirror URLs, ~PATH~, ~http_proxy~ and other environment variables configured correctly.
 
@@ -55,9 +55,9 @@ TUI
 
 3. Then, you can try to start up koishimacs with:
 
-   #+begin_src sh
-     emacs --init-directory=/path/to/koishimacs
-   #+end_src
+#+begin_src sh
+  emacs --init-directory=/path/to/koishimacs
+#+end_src
 
    Now wait for about 3 to 5 minutes for package installation. If no problems arise, welcome!
 

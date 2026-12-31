@@ -33,7 +33,7 @@ This is the header of generated file:
   ;;; koishimacs.el --- auto-generated configuration -*- lexical-binding: t -*-
 
   ;; Author: gynamics
-  ;; Version: 6.1.0
+  ;; Version: 6.1.1
 
   ;;; Commentary:
 
@@ -428,13 +428,13 @@ Miscellaneous configurations for built-in packages, we should load them earlier 
     ;; (backup-directory-alist
     ;;  `(("." . ,(concat user-emacs-directory "backups")))
     :bind
-    ([remap list-buffers]    . ibuffer)
-    ([remap eval-last-sexp]  . pp-eval-last-sexp)
-    ([remap eval-expression] . pp-eval-expression)
-    ([remap dabbrev-expand]  . hippie-expand)
+    ("M-/" . hippie-expand)
+    ("M-:" . pp-eval-expression)
+    ("C-x C-e" . pp-eval-last-sexp)
     ("C-x M-e" . pp-macroexpand-last-sexp)
     ("C-x M-s" . macrostep-mode)
     ("C-x M-." . xref-find-definitions)
+    ("C-x C-b" . ibuffer)
     )
 
   ;; enable some disabled functions
@@ -630,7 +630,7 @@ p. s. but remember that ~diminish.el~ is a nice elisp file to read.
               (let* ((space-pixel-width (string-pixel-width " "))
                      (len (floor (/ max-pixel-width space-pixel-width))))
                 (if (> len 0)
-                    (concat (substring base 0 len) "...")
+                    (concat (substring base 0 (min len (length base))) "...")
                   ""))))))))
 
   (defvar-local violet-line-buffer-icon
@@ -2063,7 +2063,7 @@ Tree-sitter is a parser generator for creating *incremental* parsers, which prov
              (bgn (treesit-node-start cn))
              (end (save-excursion
                     (goto-char (treesit-node-end cn))
-                    (previous-line)
+                    (forward-line -1)
                     (line-end-position))))
           (oboe-blow
            'ignore
@@ -2255,7 +2255,7 @@ Most of them are not configured and deferred.
         (let ((binpath (file-name-concat path "bin"))
               (envpath (split-string-and-unquote (getenv "PATH") path-separator)))
           (setenv "PATH" (mapconcat 'identity (delete binpath envpath) path-separator))
-          (delete binpath exec-path))
+          (setq exec-path (delete binpath exec-path)))
         (setq my/current-pyvenv nil)
         (when (called-interactively-p 'interactive)
           (message "pyvenv at %S deactivated!" path))))
@@ -2883,7 +2883,7 @@ Resource files are written by myself, not shipped with koishimacs.
               (my:blog-sitemap-html-update)
               (my:blog-sitemap-update)
               (my:blog-rss-update name title date tags)))))
-      (when sync my:blog-rsync))
+      (when sync (my:blog-rsync)))
     )
 #+end_src
 
