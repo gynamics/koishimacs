@@ -2,7 +2,7 @@
 
 ;; Author: gynamics
 ;; Maintainer: gynamics <gynamics@coldbench.top>
-;; Package-Version: 2.3
+;; Package-Version: 2.6
 ;; Package-Requires: ((emacs "30.1"))
 ;; URL: https://github.com/gynamics/oboe.el
 ;; Keywords: convenience
@@ -53,11 +53,9 @@
 
 (defcustom oboe-loaders
   (list
-   '((lambda (f)
-       (when f (funcall f)))
+   '((lambda (f) (when (fboundp f) (funcall f)))
      :major)
-   '((lambda (l)
-       (mapc (lambda (f) (funcall f)) l))
+   '((lambda (l) (mapc (lambda (f) (when (fboundp (funcall f)))) l))
      :minor-list)
    '((lambda (s)
        (cond ((stringp s) (insert s))
@@ -113,6 +111,10 @@ Keys:
 :display : A function to display given buffer.  Its default value
 is `oboe-default-display-method'.
 
+:cleanup : A function to be injected in `kill-buffer-hook' of a oboe
+buffer.  Its default value is `ignore'.  It accepts two arguments,
+context buffer (maybe dead) and oboe buffer.
+
 :assoc-file : A path as a string.  This allows us to associate temporary
 buffers to files to solve some path env problems when loading a
 project-wide major-mode.  It can also be used for creating persistent
@@ -150,6 +152,9 @@ its text representation to current buffer.  Its default value is
 :project : A function to extract a value from current buffer, used by
 `oboe-pipe'.  By default it uses `list'.
 
+:name : A string which is used for creating oboe buffer name.
+If it is not provided, use symbol name of buffer class.
+
 These keys are just fine to construct a simple preset to make the
 whole system work.  You may extend this with your own loader
 functions, everything in elisp as your wish."
@@ -173,7 +178,7 @@ COUNTER is the accumulated value of buffers.")
   (cond
    ((or (bufferp buffer-or-name)
         (stringp buffer-or-name))
-    (let ((class (plist-get config :name))
+    (let ((class (plist-get config :class))
           (buf (get-buffer buffer-or-name)))
       ;; register buffer to buffer list of this class
       (let ((buffers
@@ -199,8 +204,9 @@ COUNTER is the accumulated value of buffers.")
    (t (error "%S is not a valid buffer or buffer name" buffer-or-name))))
 
 (defcustom oboe-default-display-method
-  'switch-to-buffer
-  "Default method to display newly created oboe buffer."
+  'pop-to-buffer
+  "Default method to display newly created oboe buffer.
+The default behavior is display buffer and focus."
   :type 'function
   :group 'oboe)
 
@@ -208,7 +214,8 @@ COUNTER is the accumulated value of buffers.")
   "Display a temporary BUFFER according to CONFIG.
 BUFFER must be a valid oboe buffer."
   (let* ((config
-          (or (alist-get
+          (or (buffer-local-value 'oboe--private-config buffer)
+              (alist-get
                (gethash (or buffer (error "Invalid buffer!"))
                         oboe--buffers)
                oboe-config-alist)))
@@ -223,14 +230,16 @@ BUFFER must be a valid oboe buffer."
 
 We use an accumulator counter to assign unique value for temporary buffers.
 Theoretically it won't overflow for normal usage."
-  (let* ((class (plist-get config :name))
+  (let* ((class (plist-get config :class))
          (buffers (or (gethash class oboe--classes)
                       (puthash class (list 0) oboe--classes))))
     ;; update accumulator to make sure buffer id never repeats
     (puthash class (cons (1+ (car buffers)) (cdr buffers))
              oboe--classes)
     ;; use old id before update
-    (format "*oboe:%s<%d>*" (symbol-name class) (car buffers))))
+    (format "*oboe:%s<%d>*"
+            (or (plist-get config :name) (symbol-name class))
+            (car buffers))))
 
 (defcustom oboe-delete-temp-file-on-kill t
   "Whether delete associated temp file when kill a oboe buffer."
@@ -262,10 +271,15 @@ Theoretically it won't overflow for normal usage."
   "Create a temporary buffer according to CONFIG."
   (let* ((creator (or (plist-get config :create)
                       oboe-default-create-method))
+         (cleanup (or (plist-get config :cleanup)
+                      'ignore))
+         (ctxt-buf (current-buffer))
          (buf (funcall creator config)))
     (with-current-buffer buf
       (add-hook 'kill-buffer-hook
-                (lambda () (oboe-unregister-buffer (current-buffer)))
+                (lambda ()
+                  (funcall cleanup ctxt-buf buf)
+                  (oboe-unregister-buffer (current-buffer)))
                 0 t)
       (when (and oboe-delete-temp-file-on-kill
                  (and-let* ((path (plist-get config :assoc-file)))
@@ -273,9 +287,12 @@ Theoretically it won't overflow for normal usage."
         (add-hook 'kill-buffer-hook
                   (lambda () (delete-file (buffer-file-name)))
                   0 t)
-        (setq-local kill-buffer-query-functions nil))
-      (oboe-register-buffer config buf)
-      (oboe-load config buf))))
+        (setq-local kill-buffer-query-functions nil)))
+    (oboe-register-buffer config buf)
+    (oboe-load config buf)
+    ;; keep a reference to its config; must after `oboe-load'
+    (set-buffer-local-toplevel-value 'oboe--private-config config buf)
+    buf))
 
 (defun oboe-find-last-buffer (&optional config)
   "Find the last buried buffer with CONFIG.
@@ -283,7 +300,7 @@ Theoretically it won't overflow for normal usage."
 If CONFIG is nil, find one from all oboe buffers."
   (let ((matches
          (or (and config
-                  (cdr (gethash (plist-get config :name) oboe--classes)))
+                  (cdr (gethash (plist-get config :class) oboe--classes)))
              (hash-table-keys oboe--buffers)))
         (buffers (cdr (buffer-list)))
         (found nil))
@@ -339,12 +356,39 @@ config name registered in `oboe-config-alist' or a config plist."
    (list (oboe-read-config
           "Create a temporary buffer with config: ")))
   (let* ((ac (assoc config oboe-config-alist))
-         (cf (cond (ac (cons :name ac))
+         (cf (cond (ac (cons :class ac))
                    ((plistp config) config)
                    (t (error "Invalid config %s" config))))
-         (buffer (oboe-make-buffer cf)))
-    (oboe-display-buffer buffer)
-    buffer))
+         (buf (oboe-make-buffer cf)))
+    (oboe-display-buffer buf)
+    buf))
+
+(defun oboe-merge-configs (&rest configs)
+  "Make an oboe config merged from more than one oboe CONFIGS.
+Succeeding values will overwrite previous value with the same key."
+  (let ((rc))
+    (mapc (lambda (c)
+            (map-apply (lambda (k v) (setq rc (plist-put rc k v)))
+                       (cond ((null c) c)
+                             ((symbolp c)
+                              (when-let* ((y (assoc c oboe-config-alist)))
+                                (cons :class y)))
+                             ((plistp c) c)
+                             (t (error "Invalid item %s in configs!" c)))))
+          configs)
+    rc))
+
+(defun oboe-superb (configs)
+  "Create a temporary buffer by selecting CONFIGS interactively.
+
+If not called interactively, each item in CONFIGS can be either a symbol
+for the config name registered in `oboe-config-alist' or a config plist."
+  (interactive
+   (list (mapcar #'intern
+                 (completing-read-multiple
+                  "Create a temporary buffer with config(s): "
+                  oboe-config-alist))))
+  (oboe-new (apply #'oboe-merge-configs configs)))
 
 ;;;###autoload
 (defun oboe-recall (config)
@@ -361,12 +405,12 @@ be a symbol for the config name registed in `oboe-config-alist'."
   (oboe-recall-buffer
    (and config
         (if-let* ((config (assoc config oboe-config-alist)))
-            (cons :name config)
+            (cons :class config)
           (error "Unknown config name %s" config)))))
 
 (defcustom oboe-default-lift-method
   (lambda (buf)
-    (apply #'insert-buffer-substring
+    (apply #'insert-buffer-substring-no-properties
            (cons buf (with-current-buffer buf
                        (when (use-region-p)
                          (list (region-beginning) (region-end)))))))
@@ -397,14 +441,13 @@ P. S.  You can lift on one buffer for multiple times."
                   oboe-default-lift-method)))
     (dolist (in buffers)
       (with-current-buffer buf (funcall lift in)))
-    (oboe-display-buffer buf)
     buf))
 
 ;;;###autoload
-(defun oboe-menu (config-names)
-  "Display temporary buffers in a menu, filtered by CONFIG-NAMES.
+(defun oboe-menu (config-classes)
+  "Display temporary buffers in a menu, filtered by CONFIG-CLASSES.
 
-If prefix argument is given, prompt for CONFIG-NAMES."
+If prefix argument is given, prompt for CONFIG-CLASSES."
   (interactive
    (list
     (when current-prefix-arg
@@ -418,7 +461,7 @@ If prefix argument is given, prompt for CONFIG-NAMES."
     (hash-table-keys oboe--buffers)
     (lambda (buf)
       (member (gethash buf oboe--buffers)
-              (or config-names (hash-table-keys oboe--classes)))))))
+              (or config-classes (hash-table-keys oboe--classes)))))))
 
 (defcustom oboe-pipe-commit-keybinding "C-c C-c"
   "Default keybinding for `oboe-pipe-commit' in an oboe pipe."
@@ -447,25 +490,30 @@ PIPE-BUF should be an oboe buffer, CONFIG is its configuration."
   "Set up keybindings in PIPE-BUF for a oboe pipe.
 CTXT-BUF, PIPE-BUF, COMMAND and CONFIG are provided to `oboe-pipe-commit'."
   (with-current-buffer pipe-buf
-    (setq-local header-line-format
-                (concat
-                 (format "Command: %s " (propertize (help-fns-function-name command)
-                                                    'face font-lock-function-name-face))
-                 "Commit: " (propertize oboe-pipe-commit-keybinding 'face 'highlight)
-                 " Abort: " (propertize oboe-pipe-abort-keybinding 'face 'highlight)
-                 " Reselect: " (propertize oboe-pipe-reset-keybinding 'face 'highlight)))
-    (keymap-local-set oboe-pipe-commit-keybinding
-                      (lambda ()
-                        (interactive)
-                        (oboe-pipe-commit command ctxt-buf pipe-buf config)))
-    (keymap-local-set oboe-pipe-abort-keybinding
-                      (lambda ()
-                        (interactive)
-                        (kill-buffer pipe-buf)))
-    (keymap-local-set oboe-pipe-reset-keybinding
-                      (lambda (new-cmd)
-                        (interactive "CReselect command: ")
-                        (setq command new-cmd)))
+    (setq-local
+     header-line-format
+     (concat
+      (format "Command: %s " (propertize (help-fns-function-name command)
+                                         'face 'font-lock-function-name-face))
+      "Commit: " (propertize oboe-pipe-commit-keybinding 'face 'highlight)
+      " Abort: " (propertize oboe-pipe-abort-keybinding 'face 'highlight)
+      " Reselect: " (propertize oboe-pipe-reset-keybinding 'face 'highlight)))
+    (setq-local oboe--private-command command)
+    (keymap-local-set
+     oboe-pipe-commit-keybinding
+     (lambda ()
+       (interactive)
+       (oboe-pipe-commit (buffer-local-value 'oboe--private-command pipe-buf)
+                         ctxt-buf pipe-buf config)))
+    (keymap-local-set
+     oboe-pipe-abort-keybinding
+     (lambda () (interactive) (kill-buffer pipe-buf)))
+    (keymap-local-set
+     oboe-pipe-reset-keybinding
+     (lambda (new-cmd)
+       (interactive "CReselect command: ")
+       (with-current-buffer pipe-buf
+         (setq-local oboe--private-command new-cmd))))
     pipe-buf))
 
 ;;;###autoload
@@ -482,6 +530,16 @@ CONFIG is provided to `oboe-new'."
          (oboe-read-config "Oboe config: ")))
   (oboe-pipe-setup command (current-buffer) (oboe-new config) config))
 
+(defun oboe-blow-cleanup (ctxt buf)
+  "Clean up window of BUF, then focus CTXT."
+  (let ((cw (get-buffer-window ctxt))
+        (w (get-buffer-window buf)))
+    (when (and (window-live-p w)
+               (null (window-prev-buffers w)))
+      (delete-window w))
+    (when (window-live-p cw)
+      (select-window cw))))
+
 (defun oboe-blow-capture-region (buf)
   "Capture selected region in BUF, return (beginning end)."
   (with-current-buffer buf
@@ -489,30 +547,33 @@ CONFIG is provided to `oboe-new'."
         (list (region-beginning) (region-end))
       (list (point) (point)))))
 
-(defun oboe-blow-lift (buf &optional lifter)
+(defun oboe-blow-lift (buf &optional transformer capturer)
   "Guard and record region in buffer BUF.
-An optional LIFTER may be provided for transforming text, it should has
-the same function prototype as `insert-buffer-substring'."
+An optional TRANSFORMER may be provided for transforming text, it should
+have the same function prototype as `insert-buffer-substring'.
+An optional CAPTURER may be provided for capturing text region, it
+should have the same function prototype as `oboe-blow-capture-region'."
   (let ((key (current-buffer))
-        (region (oboe-blow-capture-region buf))
         (props '(read-only t rear-nonsticky t))
-        (lifter (or lifter 'insert-buffer-substring)))
-    (apply lifter buf region)
-    (with-current-buffer buf
-      (defvar oboe-blow--lifted-ovs nil)
-      (when-let* ((ov (apply #'make-overlay (append region (list nil t)))))
-        (overlay-put ov 'face 'region)
-        (overlay-put ov 'keymap
-                     (let ((keymap (make-sparse-keymap))
-                           (f (lambda ()
-                                (interactive)
-                                (oboe-display-buffer key))))
-                       (keymap-set keymap "RET" f)
-                       (keymap-set keymap "<mouse-1>" f)
-                       keymap))
-        (setf (alist-get key oboe-blow--lifted-ovs) ov)
-        (with-silent-modifications
-          (apply #'add-text-properties (append region (list props))))))
+        (capturer (or capturer #'oboe-blow-capture-region))
+        (transformer (or transformer #'insert-buffer-substring)))
+    (let ((region (funcall capturer buf)))
+      (apply transformer buf region)
+      (with-current-buffer buf
+        (defvar-local oboe-blow--lifted-ovs nil)
+        (when-let* ((ov (apply #'make-overlay (append region (list nil t)))))
+          (overlay-put ov 'face 'region)
+          (overlay-put ov 'keymap
+                       (let ((keymap (make-sparse-keymap))
+                             (f (lambda ()
+                                  (interactive)
+                                  (oboe-display-buffer key))))
+                         (keymap-set keymap "RET" f)
+                         (keymap-set keymap "<mouse-1>" f)
+                         keymap))
+          (setf (alist-get key oboe-blow--lifted-ovs) ov)
+          (with-silent-modifications
+            (apply #'add-text-properties (append region (list props)))))))
     (add-hook
      'kill-buffer-hook
      (lambda ()
@@ -526,24 +587,24 @@ the same function prototype as `insert-buffer-substring'."
                  (with-silent-modifications
                    (remove-text-properties start end props)))
                (delete-overlay ov)
-               (setq oboe-blow--lifted-ovs
-                     (assq-delete-all key oboe-blow--lifted-ovs)))))))
+               (setq-local oboe-blow--lifted-ovs
+                           (assq-delete-all key oboe-blow--lifted-ovs)))))))
      0 t)))
 
-(defun oboe-blow-project (buf &optional projecter)
+(defun oboe-blow-project (buf &optional transformer)
   "Replace lifted region in current buffer with content of BUF.
-An optional PROJECTER may be provided for transforming text, it should
+An optional TRANSFORMER may be provided for transforming text, it should
 has the same function prototype as `insert-buffer'"
   (when-let* ((ovs (buffer-local-value
                     'oboe-blow--lifted-ovs (current-buffer)))
               (ov (alist-get buf ovs)))
     (let ((inhibit-read-only t)
           (start (overlay-start ov))
-          (projecter (or projecter 'insert-buffer)))
+          (transformer (or transformer 'insert-buffer-substring-no-properties)))
       (delete-region start (overlay-end ov))
       (save-excursion
         (goto-char start)
-        (funcall projecter buf))
+        (funcall transformer buf))
       (list buf))))
 
 ;;;###autoload
@@ -560,8 +621,10 @@ If double `C-u' prefix is given, prompt for COMMAND, default `ignore'."
              (>= (car current-prefix-arg) 16))
         (read-command "Command: " 'ignore)
       'ignore)
-    (unless current-prefix-arg
-      `(:name blow :major ,major-mode :lift oboe-blow-lift :project oboe-blow-project))))
+    (oboe-merge-configs
+     `(:major ,major-mode)
+     (when current-prefix-arg (oboe-read-config "Oboe config: "))
+     '(:class blow :cleanup oboe-blow-cleanup :lift oboe-blow-lift :project oboe-blow-project))))
   (let ((ctxt (current-buffer)))
     (oboe-pipe-setup command ctxt (oboe-lift (list ctxt) config) config)))
 

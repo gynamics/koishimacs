@@ -1,11 +1,11 @@
 #+title: Koishimacs (mini)
 #+author: gynamics
-#+date: 2026:09:05
+#+date: 2027:01:01
 
 Prepare to lose your mind in Emacs!
 
 * About
-My personal Emacs configuration. This is a *minimal, standalone* branch cut from v6.0.1 .
+My personal Emacs configuration. This is a *minimal, standalone* branch cut from v6.1.1 .
 
 Read [[file:koishimacs.org::*preface][koishimacs.org:Prelude:preface]] if you are interested in my ideas.
 
@@ -39,8 +39,6 @@ Read [[file:koishimacs.org::*preface][koishimacs.org:Prelude:preface]] if you ar
    #+begin_src sh
      emacs --init-directory=/path/to/koishimacs
    #+end_src
-
-   Now wait for about 3 to 5 minutes for package installation. If no problems arise, welcome!
 
 4. Finally, do remaining steps to complete the installation.
 
